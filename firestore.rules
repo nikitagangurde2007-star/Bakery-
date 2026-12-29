@@ -1,0 +1,281 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCurrency(currency) {
+      return currency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'INR'];
+    }
+
+    function isIncomeCategory(category) {
+      return category in [
+        'counter_sales',
+        'custom_cakes',
+        'catering',
+        'wholesale',
+        'coffee_drinks',
+        'subscriptions',
+        'other_income'
+      ];
+    }
+
+    function isExpenseCategory(category) {
+      return category in [
+        'ingredients',
+        'dairy_eggs',
+        'packaging',
+        'wages',
+        'rent_utilities',
+        'equipment',
+        'marketing',
+        'delivery',
+        'other_expense'
+      ];
+    }
+
+    function isValidCategoryForType(txType, category) {
+      return (txType == 'income' && isIncomeCategory(category))
+        || (txType == 'expense' && isExpenseCategory(category));
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['cash', 'card', 'bank_transfer', 'check', 'other'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['paid', 'pending'];
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string
+        && dateStr.size() == 10
+        && dateStr.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isPositiveAmount(val) {
+      return (val is int || val is float) && val > 0 && val <= 10000000;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'bakeryName', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'bakeryName', 'currency', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.bakeryName is string
+        && data.bakeryName.size() >= 1
+        && data.bakeryName.size() <= 80
+        && data.currency is string
+        && isValidCurrency(data.currency)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'type',
+          'title',
+          'amount',
+          'category',
+          'date',
+          'paymentMethod',
+          'status',
+          'counterparty',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'type',
+          'title',
+          'amount',
+          'category',
+          'date',
+          'paymentMethod',
+          'status',
+          'counterparty',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.type is string
+        && (data.type == 'income' || data.type == 'expense')
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && isPositiveAmount(data.amount)
+        && data.category is string
+        && isValidCategoryForType(data.type, data.category)
+        && isValidDateString(data.date)
+        && data.paymentMethod is string
+        && isValidPaymentMethod(data.paymentMethod)
+        && data.status is string
+        && isValidStatus(data.status)
+        && data.counterparty is string
+        && data.counterparty.size() <= 100
+        && data.notes is string
+        && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategoryBudget(data, userId, categoryId) {
+      return data.keys().hasAll(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'monthlyLimit', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.category is string
+        && data.category == categoryId
+        && isExpenseCategory(data.category)
+        && isPositiveAmount(data.monthlyLimit)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bakeryName', 'currency', 'updatedAt']);
+
+      allow delete: if false;
+
+      // --- Subcollection: /users/{userId}/transactions/{transactionId} ---
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isValidTransaction(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Edit full transaction details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'type',
+              'title',
+              'amount',
+              'category',
+              'date',
+              'paymentMethod',
+              'status',
+              'counterparty',
+              'notes',
+              'updatedAt'
+            ])
+            // Action: Toggle settlement status
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Subcollection: /users/{userId}/categoryBudgets/{categoryId} ---
+      match /categoryBudgets/{categoryId} {
+        allow get: if isValidId(userId)
+          && isValidId(categoryId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategoryBudget(incoming(), userId, categoryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategoryBudget(incoming(), userId, categoryId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().category == existing().category
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['monthlyLimit', 'updatedAt']);
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

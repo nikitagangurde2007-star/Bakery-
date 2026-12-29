@@ -1,0 +1,6 @@
+{
+  "name": "Flour & Ledger",
+  "description": "Income and expense tracking ledger for bakeries, with live profit margins, category budgets, and financial reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

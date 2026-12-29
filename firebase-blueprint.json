@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Bakery owner account settings stored without sensitive PII such as email or phone.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the bakery owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown in the workspace greeting."
+        },
+        "bakeryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Name of the bakery displayed in reports and headers."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "EUR", "GBP", "CAD", "AUD", "INR"],
+          "description": "ISO 4217 display currency code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "bakeryName", "currency", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A single bakery income or expense ledger entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID matching the parent user document."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"],
+          "description": "Entry classification."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Short ledger description of the sale or expense."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary value in the bakery currency."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "counter_sales",
+            "custom_cakes",
+            "catering",
+            "wholesale",
+            "coffee_drinks",
+            "subscriptions",
+            "other_income",
+            "ingredients",
+            "dairy_eggs",
+            "packaging",
+            "wages",
+            "rent_utilities",
+            "equipment",
+            "marketing",
+            "delivery",
+            "other_expense"
+          ],
+          "description": "Bakery income channel or expense category."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Transaction calendar date in YYYY-MM-DD format."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "card", "bank_transfer", "check", "other"],
+          "description": "Payment channel used for settlement."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["paid", "pending"],
+          "description": "Settlement status of the entry."
+        },
+        "counterparty": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Optional vendor or customer name."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional invoice reference or memo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "title",
+        "amount",
+        "category",
+        "date",
+        "paymentMethod",
+        "status",
+        "counterparty",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Monthly spending cap configured for a bakery expense category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID matching the parent user document."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "ingredients",
+            "dairy_eggs",
+            "packaging",
+            "wages",
+            "rent_utilities",
+            "equipment",
+            "marketing",
+            "delivery",
+            "other_expense"
+          ],
+          "description": "Expense category identifier matching the document ID."
+        },
+        "monthlyLimit": {
+          "type": "number",
+          "description": "Positive monthly budget target."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": ["ownerId", "category", "monthlyLimit", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private bakery profile settings owned strictly by userId."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Private bakery income and expense entries owned strictly by userId."
+    },
+    "/users/{userId}/categoryBudgets/{categoryId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Private monthly expense budget limits per category owned strictly by userId."
+    }
+  }
+}
